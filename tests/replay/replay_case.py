@@ -214,4 +214,4 @@ def test_real_export(monkeypatch, tmp_path):
         repeat = replay(ports)
         assert repeat["error"] == "assembly_version_conflict" and repeat["reused"] == len(refs)
         assert not repeat["archive"] and not repeat["job"] and fingerprints(destination) == original
-        assert events(subject) == []
+        assert events(subject) == [("assembly.preflight", "rejected")]
