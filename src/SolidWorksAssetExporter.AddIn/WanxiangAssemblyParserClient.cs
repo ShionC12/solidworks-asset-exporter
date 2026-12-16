@@ -176,8 +176,23 @@ namespace SolidWorksAssetExporter.AddIn
         }
 
         // Partition pending results by destination. Never persist the provider credential.
+        // Send only the stage and a controlled cause. Exception text can contain paths or response bodies.
+        internal static string UploadFailureCode(Exception error, bool asset)
+        {
+            var stage = asset ? "nas_asset_" : "nas_assembly_";
+            var service = error as WanxiangDataServiceException;
+            if (service != null) return stage + "http_" + ((int)service.StatusCode).ToString(CultureInfo.InvariantCulture);
+            if (error is TimeoutException || error is System.Threading.Tasks.TaskCanceledException)
+                return stage + "timeout";
+            if (error is HttpRequestException || error is WebException) return stage + "network";
+            if (error is InvalidDataException || (!asset && error is ValidationException)) return stage + "unconfirmed";
+            if (error is ValidationException || error is FileNotFoundException || error is DirectoryNotFoundException)
+                return stage + "local_input";
+            return stage + "failed";
+        }
+
         internal void ReportUpload(string uuid, int version, string projectCode, string operation, bool success,
-            Action<string> progress, string queueRoot = null)
+            Action<string> progress, string queueRoot = null, Exception failure = null, bool asset = false)
         {
             try
             {
@@ -190,8 +205,8 @@ namespace SolidWorksAssetExporter.AddIn
                 };
                 if (!success)
                 {
-                    message.Add("error_code", "nas_upload_failed");
-                    message.Add("summary", "装配包上传未成功。");
+                    message.Add("error_code", UploadFailureCode(failure, asset));
+                    message.Add("summary", asset ? "资产发布未成功。" : "装配包上传未成功。");
                 }
                 var body = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(message));
                 var directory = UploadQueue(queueRoot);

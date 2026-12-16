@@ -134,10 +134,10 @@ namespace SolidWorksAssetExporter.AddIn
                             published.Status + "）：" + registration.AssetId);
                     }
                 }
-                catch (Exception)
+                catch (Exception error)
                 {
                     if (settings.ExportProject)
-                        ReportAssetFailure(localExport, settings, operation, progress, log, parserHandler);
+                        ReportAssetFailure(localExport, settings, operation, progress, log, parserHandler, error);
                     throw;
                 }
 
@@ -170,7 +170,7 @@ namespace SolidWorksAssetExporter.AddIn
         }
 
         private static void ReportAssetFailure(ExportCompletion local, ExporterSettings settings, string operation,
-            Action<string> progress, WanxiangUploadLog log, HttpMessageHandler handler)
+            Action<string> progress, WanxiangUploadLog log, HttpMessageHandler handler, Exception error)
         {
             try
             {
@@ -179,7 +179,7 @@ namespace SolidWorksAssetExporter.AddIn
                 using (var parser = new WanxiangAssemblyParserClient(settings.AssemblyParserBaseUrl,
                     settings.AssemblyParserProviderToken, handler))
                     parser.ReportUpload(report.AssemblyUuid, report.AssemblyVersion, settings.AssemblyParserProjectCode,
-                        operation, false, message => Report(progress, log, message));
+                        operation, false, message => Report(progress, log, message), failure: error, asset: true);
             }
             catch (Exception)
             {
@@ -220,11 +220,11 @@ namespace SolidWorksAssetExporter.AddIn
                             return check.Passed;
                         });
                     }
-                    catch (Exception)
+                    catch (Exception error)
                     {
                         if (completion.AssemblyPreflight != null && completion.AssemblyPreflight.Passed)
                             parser.ReportUpload(report.AssemblyUuid, report.AssemblyVersion, settings.AssemblyParserProjectCode,
-                                operation, false, update);
+                                operation, false, update, failure: error);
                         throw;
                     }
                     if (uploaded == null) return;

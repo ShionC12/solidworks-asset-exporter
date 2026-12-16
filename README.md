@@ -282,7 +282,7 @@ Asset、装配包几何节点都是叶节点；Group 没有 mesh。装配包几�
 
 1. 发布或复用资产。仅上传资产时无需万象预检。
 2. 将本地 ZIP 中的报告、装配 XML 和关系文件提交给 `POST /api/v1/integrations/assembly-packages/preflights/candidate`。同 UUID 的版本须高于 NAS 已有最高版本。只有自查完成并返回 `pass` 才上传这份 ZIP。拒绝、待确认和服务失败均保留已发布资产及本地文件。
-3. 确认整包写入后向万象报告实际结果。未确认的上报按服务地址保存在本机，下次装配包上传时补报。启用自动提交解析后，插件调用 `POST /api/v1/integrations/assembly-packages/events` 提交 v2 事件。请求携带装配 UUID、版本、项目编号及 ZIP 内 `export-report.json` 原始字节的 SHA-256。相同装配版本、报告和项目编号会生成相同的 `event_id`。临时网络或服务故障时，插件会用同一事件有限重试。
+3. 确认整包写入后向万象报告实际结果。上传失败时用 `nas_asset_*` 或 `nas_assembly_*` 区分资产发布和装配包写入，按 HTTP 状态、请求超时、网络故障或回执异常等分类。上报不包含原始异常、路径或服务响应。超时或回执异常时，请先核对 NAS 是否已写入。未确认的上报按服务地址保存在本机，下次装配包上传时补报。启用自动提交解析后，插件调用 `POST /api/v1/integrations/assembly-packages/events` 提交 v2 事件。请求携带装配 UUID、版本、项目编号及 ZIP 内 `export-report.json` 原始字节的 SHA-256。相同装配版本、报告和项目编号会生成相同的 `event_id`。临时网络或服务故障时，插件会用同一事件有限重试。
 
 上传结果、239 预检结果和解析通知结果分别记录。解析通知返回 HTTP `202` 时，表示后台任务已受理，导出窗口会显示任务 ID 和事件 ID。普通上传保持自动提交选项关闭。 [MCP 发布说明](docs/MCP.md#wanxiang-发布与-239-预检)
 

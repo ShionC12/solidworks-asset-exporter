@@ -94,6 +94,7 @@ namespace SolidWorksAssetExporter.Core.Tests
             Run("Wanxiang upload diagnostics include HTTP response without API key", WanxiangUploadDiagnosticsAreSafe);
             Run("Wanxiang upload log is readable and single-line", WanxiangUploadLogIsReadable);
             Run("Wanxiang publishes Asset even without preflight credentials", WanxiangExportUsesAtomicPublication);
+            Run("NAS failures preserve stage without exposing raw errors", WanxiangUploadReasons);
             Run("Wanxiang retries pending upload result without changing the event", WanxiangResultReplay);
             Run("Wanxiang can upload a checked package without parsing", WanxiangUploadOnly);
             Run("Wanxiang passes preflight before submitting the archive's uploaded report digest", WanxiangNotifiesParserAfterArchiveUpload);
@@ -2216,6 +2217,18 @@ namespace SolidWorksAssetExporter.Core.Tests
             finally { Directory.Delete(assetRoot, true); }
         }
 
+        private static void WanxiangUploadReasons()
+        {
+            Equal("nas_asset_http_403", WanxiangAssemblyParserClient.UploadFailureCode(
+                new WanxiangDataServiceException(HttpStatusCode.Forbidden, "private"), true));
+            Equal("nas_assembly_http_409", WanxiangAssemblyParserClient.UploadFailureCode(
+                new WanxiangDataServiceException(HttpStatusCode.Conflict, "private"), false));
+            Equal("nas_assembly_timeout", WanxiangAssemblyParserClient.UploadFailureCode(new TaskCanceledException(), false));
+            Equal("nas_asset_network", WanxiangAssemblyParserClient.UploadFailureCode(new HttpRequestException(), true));
+            Equal("nas_asset_local_input", WanxiangAssemblyParserClient.UploadFailureCode(new FileNotFoundException(), true));
+            Equal("nas_assembly_unconfirmed", WanxiangAssemblyParserClient.UploadFailureCode(new InvalidDataException(), false));
+        }
+
         private static void WanxiangResultReplay()
         {
             var root = TempDirectory();
@@ -2233,12 +2246,13 @@ namespace SolidWorksAssetExporter.Core.Tests
                     })))
                 {
                     parser.ReportUpload(ParserFixtureAssemblyUuid, 2, ParserProjectCode, Guid.NewGuid().ToString("D"),
-                        false, value => { }, root);
+                        false, value => { }, root, new WanxiangDataServiceException(HttpStatusCode.Forbidden, "private"), true);
                     var saved = Directory.GetFiles(root, "*.json", SearchOption.AllDirectories).Single();
                     True(!File.ReadAllText(saved).Contains("provider-token"));
                     parser.RetryUploads(value => { }, root);
                     Equal(2, bodies.Count);
                     Equal(bodies[0], bodies[1]);
+                    True(bodies[0].Contains("nas_asset_http_403") && !bodies[0].Contains("private"));
                     True(!File.Exists(saved));
                 }
             }
@@ -2384,10 +2398,14 @@ namespace SolidWorksAssetExporter.Core.Tests
                 var uploader = new WanxiangExportUploader();
                 var parserRequestCount = 0;
                 var notificationCount = 0;
+                var reports = new List<string>();
                 using (var parser = new DelegateHttpHandler(request =>
                 {
                     if (request.RequestUri.AbsolutePath == UploadResultsPath)
+                    {
+                        reports.Add(request.Content.ReadAsStringAsync().GetAwaiter().GetResult());
                         return UploadResultAck(request, parserRequestCount == 6 ? "succeeded" : "failed");
+                    }
                     parserRequestCount++;
                     if (request.RequestUri.AbsolutePath == CandidatePath) return PreflightAccepted();
                     if (request.RequestUri.AbsolutePath == ParserPreflightStatusPath) return PreflightCompleted("pass");
@@ -2418,6 +2436,10 @@ namespace SolidWorksAssetExporter.Core.Tests
                         True(result.AssemblyParseError.Contains("409"));
                         True(!result.AssemblyParseError.Contains("provider-token"));
                     }
+                    Equal(3, reports.Count);
+                    True(reports[0].Contains("nas_assembly_http_503") && !reports[0].Contains("unavailable"));
+                    True(reports[1].Contains("nas_assembly_unconfirmed"));
+                    True(!reports[2].Contains("error_code"));
                     Equal(7, parserRequestCount);
                     Equal(1, notificationCount);
                 }
